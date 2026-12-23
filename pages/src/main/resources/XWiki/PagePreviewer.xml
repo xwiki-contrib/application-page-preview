@@ -39,7 +39,7 @@
   <minorEdit>false</minorEdit>
   <syntaxId>xwiki/2.1</syntaxId>
   <hidden>false</hidden>
-  <content>{{groovy}}
+  <content>{{groovy wiki="false"}}
 import groovy.json.JsonBuilder
 import groovy.json.JsonOutput
 
@@ -78,6 +78,8 @@ String maybeGetImageUrl(Document page) {
   return null
 }
 
+// The JSON printed below contains HTML generated from user content. It must never be parsed as wiki syntax, otherwise
+// macros found in it would be executed with the rights of the author of this page: keep wiki="false" on this macro.
 def path = request.path
 if ((path != null)&amp;&amp;(path!="")&amp;&amp;(path!="undefined")) {
   response.setContentType('application/json')
@@ -86,12 +88,20 @@ if ((path != null)&amp;&amp;(path!="")&amp;&amp;(path!="undefined")) {
   def imageUrl = null
   // Don't render this page itself in case there's a link to it because it will loop
   if (reference != doc.documentReference) {
-    def page = xwiki.getDocument(reference)
-    def pageContent = page.getValue("definition");
-    if (pageContent==null||pageContent=="")
-     pageContent = page.content
-    content = page.getRenderedContent(pageContent, page.syntaxId, "html/5.0")
-    imageUrl = maybeGetImageUrl(page)
+    // The returned page is null when the current user isn't allowed to view it
+    def page = reference != null ? xwiki.getDocument(reference) : null
+    if (page != null) {
+      def definition = page.getValue("definition")
+      def useDefinition = definition != null &amp;&amp; definition != ""
+      def pageContent = useDefinition ? definition : page.content
+      // Render with the previewed page as security document, so that scripts in its content are executed with the rights
+      // of its content author (as in a normal view) and never with the rights of the author of this page.
+      // The definition is an object property, which may have been edited by someone other than the content author:
+      // always render it in a restricted transformation context (4th parameter), so that its scripts aren't executed.
+      def previewed = page.getDocument()
+      content = previewed.getRenderedContent(pageContent, page.syntaxId, "html/5.0", useDefinition, previewed, xcontext.context)
+      imageUrl = maybeGetImageUrl(page)
+    }
   } else {
     content = "&lt;p&gt;PagePreviewer is an extension used for displaying page preview popovers on page links.&lt;/p&gt;"
   }
